@@ -12,6 +12,7 @@
   const fuseau = "Africa/Brazzaville";
   const heure = h => new Date(h).toLocaleTimeString("fr-FR",
     { timeZone: fuseau, hour: "2-digit", minute: "2-digit" });
+  const dire = texte => el("confirmation").textContent = texte;
 
   async function actualiser() {
     const { data: { session } } = await base.auth.getSession();
@@ -28,20 +29,35 @@
         + (data.depart ? " · Départ : " + heure(data.depart) : "");
   }
 
-  async function pointer(fonction, message) {
+  const position = () => new Promise((ok, non) =>
+    navigator.geolocation.getCurrentPosition(ok, non,
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }));
+
+  async function pointer(type, message) {
     el("arrivee").disabled = el("depart").disabled = true;
-    const { error } = await base.rpc(fonction);
-    el("confirmation").textContent = error ? error.message : message;
+    dire("Recherche de votre position…");
+    try {
+      const { coords } = await position();
+      const { data, error } = await base.rpc("pointer_gps", {
+        p_type: type, p_lat: coords.latitude,
+        p_lng: coords.longitude, p_precision: coords.accuracy
+      });
+      dire(error ? error.message : data.ok ? message : data.message);
+    } catch (e) {
+      dire(e.code === 1
+        ? "Autorisez la localisation pour pointer."
+        : "Position introuvable. Activez le GPS et réessayez.");
+    }
     await actualiser();
   }
 
-  el("arrivee").onclick = () => pointer("pointer_arrivee",
+  el("arrivee").onclick = () => pointer("arrivee",
     "Votre arrivée a été enregistrée avec succès. Bonne journée !");
-  el("depart").onclick = () => pointer("pointer_depart",
+  el("depart").onclick = () => pointer("depart",
     "Votre départ a été enregistré. Bonne fin de journée !");
 
   new MutationObserver(() => {
-    el("confirmation").textContent = "";
+    dire("");
     if (!zone.hidden) actualiser();
   }).observe(zone, { attributes: true, attributeFilter: ["hidden"] });
   if (!zone.hidden) actualiser();
